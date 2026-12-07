@@ -42,7 +42,7 @@ On macOS you can also double-click `run.command` in Finder. It finds the JavaFX 
 - **Chat room**: only the four chat windows.
 - **Network**: the server diagram, the controls, the packet log and sequence diagram, and the packet inspector.
 
-The simulation keeps running when you switch pages. Double-click `run-two-page.command`, or:
+The simulation keeps running when you switch pages. Double-click `run2.command`, or:
 
 ```sh
 javac -d build --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls Core.java ui/ChatScopeTwoPage.java
