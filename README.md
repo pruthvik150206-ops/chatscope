@@ -53,6 +53,30 @@ java  -cp build --module-path /path/to/javafx-sdk/lib --add-modules javafx.contr
 |---|---|
 | ![Chat room page](docs/page_chat.png) | ![Network page](docs/page_network.png) |
 
+## Real chat room (several computers)
+
+`ui/ChatRoom.java` is a real chat room for people on different computers. It uses the same server, client and protocol as the simulator, but sends packets straight over the network, with no simulated delay, loss or animation.
+
+1. On one computer, double-click `chat.command`, type your name and press **Start hosting**. The window shows the address others need, for example `192.168.1.5 : 5000`.
+2. On the other computers, run `chat.command`, type a name and the host's address, and press **Join**.
+
+Everyone in the room sees every message, who joins and who leaves, and ✓ / ✓✓ receipts. Names must be unique in a room. **Close room** on the host ends the room for everyone.
+
+The computers must be able to reach each other:
+
+- **Same Wi-Fi or phone hotspot.** Some college and office Wi-Fi networks block connections between devices. A phone hotspot avoids that.
+- **Different places.** Use a VPN such as [Tailscale](https://tailscale.com), and join with the host's Tailscale address. Or forward port 5000 on the host's router to the host computer.
+- The first time you host, macOS may ask whether Java may accept incoming connections. Choose **Allow**.
+
+```sh
+javac -d build --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls Core.java ui/ChatRoom.java
+java  -cp build --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatRoom
+```
+
+| Start | Host | Someone who joined |
+|---|---|---|
+| ![Start page](docs/room_start.png) | ![Host's window](docs/room_host.png) | ![A joined window](docs/room_join.png) |
+
 ## Tests
 
 `CoreTests.java` runs the server and up to four clients headless, with no window, and checks what each client receives: the handshake and room list, receipts, ordering, ping, broadcast to three receivers, 20 % packet loss, clean disconnect, crash detection, a malformed line, and connecting with no server running.
@@ -71,6 +95,7 @@ The networking code is in the main folder, and the interface is in the `ui` fold
 | `Core.java` | The networking: the protocol and wire format, the event bus, the simulated link (latency, loss, retransmission), the server and the client. No JavaFX code. |
 | `ui/ChatSimulator.java` | The single-page interface. |
 | `ui/ChatScopeTwoPage.java` | The two-page interface. |
+| `ui/ChatRoom.java` | The real chat room for several computers. |
 | `CoreTests.java` | Headless tests of `Core`. |
 
 The interface files only subscribe to the events that `Core` publishes and draw them, so both use the same `Core.java`.

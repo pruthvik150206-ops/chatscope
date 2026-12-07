@@ -70,6 +70,11 @@ final class Core {
     static volatile boolean stepMode = false;
     static final Semaphore STEP = new Semaphore(0, true);   // fair: Step releases packets in the order they waited
     static final int MAX_ATTEMPTS = 4;
+    /**
+     * True in the real chat room (ui/ChatRoom.java): packets go straight onto the real network,
+     * with no simulated delay, loss or animation steps.  False in the simulator.
+     */
+    static volatile boolean realNetwork = false;
     /** Work still to happen: packets in transit (incl. retransmission timeouts) and server-internal steps. */
     static final AtomicInteger PENDING = new AtomicInteger();
 
@@ -101,6 +106,7 @@ final class Core {
 
     /** A step inside the server (no network involved), shown as a short hop between server parts. */
     static void internalStep(String from, String to, Packet p, String label, String why) throws InterruptedException {
+        if (realNetwork) return;
         PENDING.incrementAndGet();
         try {
             gate(label);
@@ -118,6 +124,7 @@ final class Core {
      * (Real TCP retransmits for you - this is made visible on purpose.)
      */
     static boolean transit(String from, String to, Packet p) throws InterruptedException {
+        if (realNetwork) return true;          // the real network (TCP) delivers it, no simulation
         PENDING.incrementAndGet();
         try {
             for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -165,8 +172,18 @@ final class Core {
 
         Server() throws IOException { this(0); }   // any free port (the tests use this)
 
-        Server(int port) throws IOException {
-            ss = new ServerSocket(port, 50, InetAddress.getLoopbackAddress());
+        Server(int port) throws IOException { this(port, false); }
+
+        /** lan = false: only this computer can connect (127.0.0.1).  lan = true: other computers can too. */
+        Server(int port, boolean lan) throws IOException {
+            ss = lan ? new ServerSocket(port, 50)                                  // all network interfaces
+                     : new ServerSocket(port, 50, InetAddress.getLoopbackAddress());
+        }
+
+        /** A server other computers can join, on port 5000, or on a free port if 5000 is taken. */
+        static Server forLan() throws IOException {
+            try { return new Server(PORT, true); }
+            catch (BindException taken) { return new Server(0, true); }
         }
 
         /** A server on 127.0.0.1:5000, or on a free port if 5000 is already taken. */
@@ -279,6 +296,14 @@ final class Core {
                         Packet p = Packet.decode(line);
                         switch (p.type()) {
                             case "HELLO" -> {
+                                if (realNetwork && (handlers.containsKey(p.sender()) || p.sender().equals("S"))) {
+                                    synchronized (out) {
+                                        out.println(new Packet("ERR", "S", "The name " + p.sender()
+                                                + " is already in the room. Pick another name.").encode());
+                                    }
+                                    clean = true;          // not in the room yet: nobody to tell
+                                    break;
+                                }
                                 id = p.sender();
                                 StringJoiner room = new StringJoiner(",");
                                 for (String k : new TreeSet<>(handlers.keySet())) if (!k.equals(id)) room.add(k);
@@ -339,7 +364,10 @@ final class Core {
 
         Client(String id, Consumer<Packet> onPacket) { this.id = id; this.onPacket = onPacket; }
 
-        void connect(int port, boolean tcpOverlay) {
+        void connect(int port, boolean tcpOverlay) { connect(null, port, tcpOverlay); }
+
+        /** host == null: this computer (127.0.0.1).  Otherwise an IP address or name, e.g. "192.168.1.5". */
+        void connect(String host, int port, boolean tcpOverlay) {
             if (!active.compareAndSet(false, true)) return;      // already connected or connecting
             writer.submit(() -> {
                 Socket sock = null;
@@ -351,7 +379,11 @@ final class Core {
                         transit("S", id, new Packet("SYN-ACK", "S", ""));
                         transit(id, "S", new Packet("TCP-ACK", id, ""));
                     }
-                    sock = new Socket(InetAddress.getLoopbackAddress(), port);
+                    if (host == null) sock = new Socket(InetAddress.getLoopbackAddress(), port);
+                    else {
+                        sock = new Socket();
+                        sock.connect(new InetSocketAddress(host, port), 5000);   // give up after 5 s
+                    }
                     s = sock;
                     out = new PrintWriter(new OutputStreamWriter(sock.getOutputStream(), StandardCharsets.UTF_8), true);
                     final Socket mine = sock;
