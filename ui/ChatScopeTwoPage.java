@@ -9,7 +9,7 @@
 // Run from the project folder, one level up (JavaFX SDK unpacked at $FX):
 //   javac -d build --module-path $FX/lib --add-modules javafx.controls Core.java ui/ChatScopeTwoPage.java
 //   java  -cp build --module-path $FX/lib --add-modules javafx.controls ChatScopeTwoPage
-// or, on macOS, double-click run-two-page.command.
+// or, on macOS, double-click run2.command.
 //
 // Fonts: uses "Instrument Sans" and "JetBrains Mono" when installed, otherwise the
 // system font and Menlo / Monospaced.
