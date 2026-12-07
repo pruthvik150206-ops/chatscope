@@ -161,8 +161,18 @@ final class Core {
         private final Object qLock = new Object();
         private volatile Packet taking;            // being taken by the broadcaster: still drawn in slot 0
 
-        Server() throws IOException {
-            ss = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        static final int PORT = 5000;              // the port the app uses: 127.0.0.1:5000
+
+        Server() throws IOException { this(0); }   // any free port (the tests use this)
+
+        Server(int port) throws IOException {
+            ss = new ServerSocket(port, 50, InetAddress.getLoopbackAddress());
+        }
+
+        /** A server on 127.0.0.1:5000, or on a free port if 5000 is already taken. */
+        static Server onDefaultPort() throws IOException {
+            try { return new Server(PORT); }
+            catch (BindException taken) { return new Server(0); }
         }
 
         int port() { return ss.getLocalPort(); }

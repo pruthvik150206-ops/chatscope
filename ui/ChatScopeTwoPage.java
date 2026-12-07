@@ -417,7 +417,7 @@ public class ChatScopeTwoPage extends Application {
     //  start
     // =====================================================================
     @Override public void start(Stage stage) throws Exception {
-        server = new Core.Server();
+        server = Core.Server.onDefaultPort();
         server.start();
         light = systemPrefersLight();
 
