@@ -19,21 +19,21 @@ A real server (`ServerSocket`, one thread per client, a shared queue and a singl
 
 ## Requirements
 
-- Java 17 or later
+- Java 17 or later (Java 22 or later to run without compiling first)
 - JavaFX SDK 17 or later (tested with OpenJDK 25 and JavaFX SDK 25.0.1)
 
 ## Run
 
-Download the JavaFX SDK for your platform from [openjfx.io](https://openjfx.io) and unpack it, then from this folder:
+Download the JavaFX SDK for your platform from [openjfx.io](https://openjfx.io) and unpack it, then from this folder (Java 22 or later finds `Core.java` by itself):
 
 ```sh
 java --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatSimulator.java
 ```
 
-Or compile first:
+Or compile first, which also works on Java 17 to 21:
 
 ```sh
-javac --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatSimulator.java
+javac --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls Core.java ChatSimulator.java
 java  --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatSimulator
 ```
 
@@ -63,10 +63,19 @@ java --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatSco
 `CoreTests.java` runs the server and up to four clients headless, with no window, and checks what each client receives: the handshake and room list, receipts, ordering, ping, broadcast to three receivers, 20 % packet loss, clean disconnect, crash detection, a malformed line, and connecting with no server running.
 
 ```sh
-javac --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatSimulator.java CoreTests.java
+javac --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls Core.java CoreTests.java
 java  --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls CoreTests
 ```
 
 ## How it is built
 
-Everything is in `ChatSimulator.java`. The networking code (protocol, event bus, simulated link, server and client) is in the class `Core`, which has no JavaFX code. The JavaFX class `ChatSimulator` only subscribes to the events that `Core` publishes and draws them.
+The code is split into the networking part and the interface:
+
+| File | What it contains |
+|---|---|
+| `Core.java` | The networking: the protocol and wire format, the event bus, the simulated link (latency, loss, retransmission), the server and the client. No JavaFX code. |
+| `ChatSimulator.java` | The single-page interface. |
+| `ChatScopeTwoPage.java` | The two-page interface. |
+| `CoreTests.java` | Headless tests of `Core`. |
+
+The interface files only subscribe to the events that `Core` publishes and draw them, so both use the same `Core.java`.
