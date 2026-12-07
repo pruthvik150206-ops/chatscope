@@ -9,12 +9,13 @@ A real server (`ServerSocket`, one thread per client, a shared queue and a singl
 ## Features
 
 - Four chat clients talking to one server over loopback TCP.
-- A small text protocol, one line per packet: `TYPE|SENDER|LENGTH|PAYLOAD`, with HELLO, WELCOME, JOIN, MSG, ACK, PING and LEAVE.
+- A small text protocol, one line per packet: `TYPE|SENDER|LENGTH|PAYLOAD`, with HELLO, WELCOME, JOIN, MSG, DM (private message), ACK, PING and LEAVE.
 - Delivery ticks: one tick when the server has a message, a count such as `1/3` while receipts arrive, two ticks when every receiver has it.
 - Network view of the server's handler threads, its queue and the broadcaster, including the steps inside the server.
 - Packet log (copy as CSV), sequence diagram and packet inspector.
 - Controls for latency (80–2000 ms), packet loss (10–70 %) with retransmission, pause, step-by-step mode, and an optional TCP handshake overlay.
-- Crash button to drop a client without LEAVE, and a scripted demo.
+- Private messages: pick a client in a chat window's **To** menu to send a `DM` that the server relays to that client only.
+- Crash button to drop a client without LEAVE, and a scripted demo (including a private message from A to C).
 - Follows the system light or dark theme on JavaFX 22+.
 
 ## Requirements
@@ -62,7 +63,7 @@ java  -cp build --module-path /path/to/javafx-sdk/lib --add-modules javafx.contr
 
 To see the real packets on the host, double-click `tcpdump.command` (macOS, asks for your password). It shows every TCP packet on port 5000: the SYN / SYN-ACK / ACK handshake when someone joins, each protocol line such as `MSG|Ravi|20|1:Hi from Ravi`, and the FIN when someone leaves. Lines marked `[wifi]` come from other computers, and `[this mac]` from the host's own window.
 
-Everyone in the room sees every message, who joins and who leaves, and ✓ / ✓✓ receipts. Names must be unique in a room. **Close room** on the host ends the room for everyone.
+Everyone in the room sees every message, who joins and who leaves, and ✓ / ✓✓ receipts. To send a **private message** to one person, pick them in the **To** menu next to the message box, or click their name in the member list. Private messages have a purple dashed border, and only that person receives them. Names must be unique in a room. **Close room** on the host ends the room for everyone.
 
 The computers must be able to reach each other:
 

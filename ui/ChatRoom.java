@@ -5,6 +5,8 @@
 // (TYPE|SENDER|LENGTH|PAYLOAD), but packets go straight onto the real network: no simulated delay,
 // loss or animation (Core.realNetwork = true).
 //
+// Messages go to everyone, or privately to one person (DM packet): pick them in "To", or click their name.
+//
 // The computers must be able to reach each other: the same Wi-Fi or hotspot, or a VPN such as Tailscale.
 //
 // Run from the project folder, one level up (JavaFX SDK unpacked at $FX):
@@ -36,10 +38,10 @@ public class ChatRoom extends Application {
     // same colours as the simulator
     private static final String DARK =
             "bg:#090c11 panel:#10141a raised:#171d24 field:#222831 line:#2b3138 lsoft:#1e232a fg:#edf0f4 fg2:#b2b8bf "
-          + "fg3:#878d95 ok:#59d483 warn:#f1bf4e err:#ff6f69 msg:#63adf6 onpkt:#091018 bubble:#24374c bubbleline:#3a5674";
+          + "fg3:#878d95 ok:#59d483 warn:#f1bf4e err:#ff6f69 msg:#63adf6 onpkt:#091018 bubble:#24374c bubbleline:#3a5674 dm:#ae96f1 dmbg:#1d1a2e";
     private static final String LIGHT =
             "bg:#f3f6f9 panel:#ffffff raised:#f2f5f8 field:#e5eaf0 line:#c5cbd2 lsoft:#dadee5 fg:#141b24 fg2:#414853 "
-          + "fg3:#616a75 ok:#007938 warn:#a96b00 err:#c51e21 msg:#0267c7 onpkt:#ffffff bubble:#e3edfa bubbleline:#8eb0dc";
+          + "fg3:#616a75 ok:#007938 warn:#a96b00 err:#c51e21 msg:#0267c7 onpkt:#ffffff bubble:#e3edfa bubbleline:#8eb0dc dm:#6c4ab3 dmbg:#efeafb";
 
     /** Names go into the protocol, so no | , ; or : (those separate fields). */
     private static final String NAME_RULE = "[\\p{L}\\p{N} _.-]{1,16}";
@@ -61,7 +63,9 @@ public class ChatRoom extends Application {
     private final Label memberTitle = label("", "eyebrow");
     private final Label roomInfo = label("", "info");
     private final Button leaveBtn = btn("Leave");
-    private final TextField input = field("Type a message");
+    private final TextField input = field("Message everyone");
+    private static final String EVERYONE = "Everyone";
+    private final ComboBox<String> toBox = new ComboBox<>();     // who the next message goes to
 
     // connection
     private Core.Server server;          // only when this computer hosts the room
@@ -247,7 +251,11 @@ public class ChatRoom extends Application {
             }
             case "MSG" -> {
                 int i = p.payload().indexOf(':');
-                bubble(false, p.sender(), i < 0 ? p.payload() : p.payload().substring(i + 1), -1);
+                bubble(false, p.sender(), i < 0 ? p.payload() : p.payload().substring(i + 1), -1, null);
+            }
+            case "DM" -> {                 // private: payload "<msgId>:<text>"
+                int i = p.payload().indexOf(':');
+                bubble(false, p.sender(), i < 0 ? p.payload() : p.payload().substring(i + 1), -1, p.sender());
             }
             case "ACK" -> receipt(p.payload());
             default -> { }
@@ -273,6 +281,7 @@ public class ChatRoom extends Application {
         if (t == null || r == null || r[0] < 0) return;
         if (r[0] == 0) t.setText("✓  nobody else here");
         else if (r[1] >= r[0]) t.setText("✓✓");
+        else if (r[1] == 0) t.setText("✓");
         else t.setText("✓  " + r[1] + "/" + r[0]);
     }
 
@@ -342,8 +351,18 @@ public class ChatRoom extends Application {
         Button send = btn("Send", "primary");
         send.setOnAction(e -> sendTyped());
         input.setOnKeyPressed(e -> { if (e.getCode() == KeyCode.ENTER) sendTyped(); });
-        HBox bar = new HBox(8, input, send);
+        toBox.getStyleClass().add("to");
+        toBox.setValue(EVERYONE);
+        toBox.valueProperty().addListener((o, was, now) -> {
+            boolean priv = now != null && !now.equals(EVERYONE);
+            input.setPromptText(priv ? "Private message to " + now : "Message everyone");
+            if (priv) bar(true); else bar(false);
+        });
+        Label toLabel = label("To", "to-label");
+        HBox bar = new HBox(8, toLabel, toBox, input, send);
+        bar.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(input, Priority.ALWAYS);
+        inputBar = bar;
         bar.getStyleClass().add("cin");
         VBox chat = new VBox(scroll, bar);
         chat.getStyleClass().add("panel");
@@ -375,33 +394,66 @@ public class ChatRoom extends Application {
             Label l = label(m.equals(me) ? m + "  (you)" : m, "member");
             HBox row = new HBox(8, dot, l);
             row.setAlignment(Pos.CENTER_LEFT);
+            row.getStyleClass().add("mrow");
+            if (!m.equals(me)) {          // click a name to message them privately
+                row.getStyleClass().add("member-row");
+                row.setOnMouseClicked(e -> { toBox.setValue(m); input.requestFocus(); });
+                Tooltip.install(row, new Tooltip("Send " + m + " a private message"));
+            }
             memberList.getChildren().add(row);
         }
+
+        // the To: menu lists everyone else; if the chosen person left, go back to Everyone
+        String chosen = toBox.getValue();
+        List<String> choices = new ArrayList<>();
+        choices.add(EVERYONE);
+        choices.addAll(sorted.subList(1, sorted.size()));
+        toBox.getItems().setAll(choices);
+        if (chosen != null && choices.contains(chosen)) toBox.setValue(chosen);
+        else {
+            toBox.setValue(EVERYONE);
+            if (chosen != null && !chosen.equals(EVERYONE) && inRoom) system(chosen + " left, so your messages go to everyone again.");
+        }
+    }
+
+    private HBox inputBar;
+
+    /** Marks the input bar while a private message is being written. */
+    private void bar(boolean priv) {
+        if (inputBar == null) return;
+        if (priv) { if (!inputBar.getStyleClass().contains("priv")) inputBar.getStyleClass().add("priv"); }
+        else inputBar.getStyleClass().remove("priv");
     }
 
     private void sendTyped() {
         String text = input.getText().trim();
         if (text.isEmpty()) return;
-        int id = client.sendMsg(text);
+        String to = toBox.getValue();
+        boolean priv = to != null && !to.equals(EVERYONE);
+        int id = priv ? client.sendDm(to, text) : client.sendMsg(text);
         if (id < 0) { system("Not connected."); return; }
         input.clear();
-        bubble(true, me, text, id);
+        bubble(true, me, text, id, priv ? to : null);
     }
 
-    private void bubble(boolean mine, String sender, String text, int id) {
+    /** privateWith: null for a message to everyone, otherwise the other person in a private message. */
+    private void bubble(boolean mine, String sender, String text, int id, String privateWith) {
         Label body = label(text, "msg-text");
         body.setWrapText(true);
         VBox b = new VBox(3);
         b.getStyleClass().add("msg");
+        if (privateWith != null) b.getStyleClass().add("dm");
         if (mine) {
             b.getStyleClass().add("me");
             Label tick = label("✓", "tick");
             ticks.put(id, tick);
+            if (privateWith != null) b.getChildren().add(label("PRIVATE · to " + privateWith, "dm-tag"));
             b.getChildren().addAll(body, tick);
             b.setAlignment(Pos.CENTER_RIGHT);
             drawTick(id);              // in case a receipt arrived before the bubble existed
         } else {
-            b.getChildren().addAll(label(sender, "who"), body);
+            b.getChildren().addAll(privateWith != null ? label(sender + " · PRIVATE · only you can see this", "dm-tag")
+                                                       : label(sender, "who"), body);
         }
         b.setMaxWidth(520);
         HBox row = new HBox(b);
@@ -543,6 +595,23 @@ public class ChatRoom extends Application {
         .sys { -fx-font-family: "$MONO"; -fx-font-size: 11px; -fx-text-fill: t-fg3; -fx-alignment: center; -fx-padding: 2 0 2 0; }
         .cin { -fx-padding: 10 14 10 14; -fx-border-color: t-lsoft transparent transparent transparent; }
         .dot { -fx-fill: t-ok; }
+        .mrow { -fx-padding: 3 6 3 6; -fx-background-radius: 6; }
+        .member-row { -fx-cursor: hand; }
+        .member-row:hover { -fx-background-color: t-raised; }
+        .msg.dm { -fx-background-color: t-dmbg; -fx-border-color: t-dm; -fx-border-style: segments(5, 3); }
+        .dm-tag { -fx-font-family: "$MONO"; -fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: t-dm; }
+        .to-label { -fx-text-fill: t-fg3; -fx-font-size: 12px; }
+        .cin.priv { -fx-background-color: t-dmbg; -fx-background-radius: 0 0 12 12; }
+        .cin.priv .field { -fx-border-color: t-dm; }
+        .to { -fx-background-color: t-field; -fx-background-radius: 8; -fx-border-color: t-line; -fx-border-radius: 8;
+              -fx-pref-height: 36; -fx-min-height: 36; -fx-pref-width: 140; }
+        .to .list-cell { -fx-text-fill: t-fg; -fx-background-color: transparent; -fx-padding: 0 8 0 8; }
+        .to .arrow { -fx-background-color: t-fg3; }
+        .to .arrow-button { -fx-background-color: transparent; }
+        .cin.priv .to { -fx-border-color: t-dm; }
+        .combo-box-popup .list-view { -fx-background-color: t-raised; -fx-border-color: t-line; -fx-background-radius: 8; -fx-border-radius: 8; }
+        .combo-box-popup .list-cell { -fx-background-color: t-raised; -fx-text-fill: t-fg; -fx-padding: 6 10 6 10; }
+        .combo-box-popup .list-cell:hover, .combo-box-popup .list-cell:selected { -fx-background-color: t-field; }
         .member { -fx-font-size: 14px; }
         """;
 }
