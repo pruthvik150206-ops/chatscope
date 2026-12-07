@@ -6,11 +6,10 @@
 // packets, the server's threads and queue, a packet log, a sequence diagram, a packet inspector,
 // latency / packet-loss controls and step-by-step mode.  It learns what happens from Core's events.
 //
-// Run from this folder (JavaFX SDK unpacked at $FX).  Java 22+ finds Core.java by itself:
-//   java --module-path $FX/lib --add-modules javafx.controls ChatSimulator.java
-// On Java 17-21, compile first:
-//   javac --module-path $FX/lib --add-modules javafx.controls Core.java ChatSimulator.java
-//   java  --module-path $FX/lib --add-modules javafx.controls ChatSimulator
+// Run from the project folder, one level up (JavaFX SDK unpacked at $FX):
+//   javac -d build --module-path $FX/lib --add-modules javafx.controls Core.java ui/ChatSimulator.java
+//   java  -cp build --module-path $FX/lib --add-modules javafx.controls ChatSimulator
+// or, on macOS, double-click run.command.
 //
 // Fonts: uses "Instrument Sans" and "JetBrains Mono" when installed, otherwise the
 // system font and Menlo / Monospaced.

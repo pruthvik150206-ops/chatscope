@@ -7,3 +7,4 @@ lab5_socket/
 *.class
 .DS_Store
 trace.txt
+build/

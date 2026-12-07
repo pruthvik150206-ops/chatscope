@@ -7,7 +7,7 @@
 //
 // Contents: the Packet record and wire format, the event bus the UI listens to, the simulated
 // link (latency, loss, retransmission), the server (ServerSocket, one thread per client, shared
-// queue, broadcaster) and the client.  Used by ChatSimulator.java, ChatScopeTwoPage.java and CoreTests.java.
+// queue, broadcaster) and the client.  Used by ui/ChatSimulator.java, ui/ChatScopeTwoPage.java and CoreTests.java.
 
 import java.io.*;
 import java.net.*;
