@@ -151,6 +151,22 @@ public class CoreTests {
         String err = got.get("X").stream().filter(p -> p.type().equals("ERR")).map(Core.Packet::payload).findFirst().orElse("(none)");
         check("Test 10: Client started without a running server", t10 && err.contains("refused"), err);
 
+        // 11
+        Core.Client F = client("F"), G = client("G"), H = client("H");
+        for (Core.Client c : List.of(F, G, H)) { c.connect(port, false); waitFor(() -> c.up, 8000); }
+        waitFor(() -> Core.PENDING.get() == 0, 20000);
+        int dm = F.sendDm("G", "just for you");
+        String dmW = "DM|F|" + (dm + ":just for you").length() + "|" + dm + ":just for you";
+        boolean t11 = waitFor(() -> has("G", dmW) && has("F", "ACK|S|" + ("ok:" + dm + ":1").length() + "|ok:" + dm + ":1")
+                && has("F", "ACK|S|" + ("dlv:" + dm).length() + "|dlv:" + dm), 8000);
+        waitFor(() -> Core.PENDING.get() == 0, 20000);
+        boolean leaked = got.get("H").stream().anyMatch(p -> p.payload().contains("just for you"))
+                || got.get("A").stream().anyMatch(p -> p.payload().contains("just for you"));
+        F.sendDm("nobody", "hello?");
+        boolean refused = waitFor(() -> got.get("F").stream().anyMatch(p -> p.type().equals("ERR") && p.payload().startsWith("nobody is not in the room")), 8000);
+        check("Test 11: Private message (DM) reaches only its receiver", t11 && !leaked && refused,
+                "G received " + dmW + "; F received ok:" + dm + ":1 and dlv:" + dm + "; H and A received nothing; DM to 'nobody' refused");
+
         System.out.println("PASSED=" + pass + " FAILED=" + fail + "  SENDS=" + sends + " DROPS=" + drops);
         try (PrintWriter pw = new PrintWriter(args0(a), StandardCharsets.UTF_8)) { for (String t : trace) pw.println(t); }
         System.exit(fail == 0 ? 0 : 1);

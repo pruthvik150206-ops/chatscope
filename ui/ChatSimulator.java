@@ -65,12 +65,12 @@ public class ChatSimulator extends Application {
             "bg:#090c11 panel:#10141a raised:#171d24 field:#222831 line:#2b3138 lsoft:#1e232a fg:#edf0f4 fg2:#b2b8bf "
           + "fg3:#878d95 grid:#20242b onpkt:#091018 ok:#59d483 warn:#f1bf4e err:#ff6f69 msg:#63adf6 join:#4dcbc4 "
           + "hello:#ae96f1 ack:#9ca5b1 ping:#eec05b leave:#f47b74 bubble:#24374c bubbleline:#3a5674 busy:#222f3d "
-          + "flash:#2c2e40 sel:#192430 swon:#395370 transport:#0e1217");
+          + "flash:#2c2e40 sel:#192430 swon:#395370 transport:#0e1217 dm:#f08bd0 dmbg:#26182a");
     private static final Map<String, String> LIGHT = tokens(
             "bg:#f3f6f9 panel:#ffffff raised:#f2f5f8 field:#e5eaf0 line:#c5cbd2 lsoft:#dadee5 fg:#141b24 fg2:#414853 "
           + "fg3:#616a75 grid:#dadee3 onpkt:#ffffff ok:#007938 warn:#a96b00 err:#c51e21 msg:#0267c7 join:#007373 "
           + "hello:#6c4ab3 ack:#5c646f ping:#975800 leave:#ba2b28 bubble:#e3edfa bubbleline:#8eb0dc busy:#d3e1f3 "
-          + "flash:#dad9ef sel:#e3edfa swon:#9ebde5 transport:#fcfcfd");
+          + "flash:#dad9ef sel:#e3edfa swon:#9ebde5 transport:#fcfcfd dm:#a3307a dmbg:#fbeaf4");
 
     private static Map<String, String> tokens(String s) {
         Map<String, String> m = new LinkedHashMap<>();
@@ -78,7 +78,7 @@ public class ChatSimulator extends Application {
         return m;
     }
 
-    private static final Map<String, String> TOK = Map.of("MSG", "msg", "JOIN", "join", "HELLO", "hello",
+    private static final Map<String, String> TOK = Map.of("MSG", "msg", "DM", "dm", "JOIN", "join", "HELLO", "hello",
             "WELCOME", "hello", "ACK", "ack", "PING", "ping", "LEAVE", "leave");
     private static String tok(String type) { return TOK.getOrDefault(type, "fg3"); }
     private static boolean isTcp(String type) { return type.equals("SYN") || type.equals("SYN-ACK") || type.equals("TCP-ACK"); }
@@ -88,6 +88,8 @@ public class ChatSimulator extends Application {
             "WELCOME", "The server accepts the client and tells it who is already in the room.",
             "JOIN", "The client announces that it has joined the room.",
             "MSG", "One protocol line written to the socket.",
+            "DM", "A private message: the server relays it to one client only.",
+            "ERR", "The server refused a request, e.g. a private message to someone who is not in the room.",
             "ACK", "A receipt for a message, or the answer to a PING.",
             "PING", "Heartbeat: measures round-trip time.",
             "LEAVE", "Clean shutdown: the client says goodbye before closing the socket.",
@@ -97,6 +99,8 @@ public class ChatSimulator extends Application {
             "WELCOME", "The server accepted the client; the link is now usable. The payload lists who is already in the room.",
             "JOIN", "Presence announcement. The server relays it to everyone else.",
             "MSG", "A chat message. The server queues it and the broadcaster relays it to the other clients.",
+            "ERR", "An error from the server. Here: the receiver of a private message is not in the room, so nothing was relayed.",
+            "DM", "A private message, sent as \"<to>:<msg>:<text>\". The server queues it like a MSG, but the broadcaster gives it only to <to>, as \"<msg>:<text>\". Nobody else receives it.",
             "ACK", "Acknowledgement: \"ok:<msg>:<n>\" = the server has the message and will relay it to n clients; \"dlv:<msg>\" = one recipient got it; \"pong\" answers a PING.",
             "PING", "Heartbeat. Lets the client measure round-trip time.",
             "LEAVE", "Clean goodbye before the socket is closed.");
@@ -263,6 +267,8 @@ public class ChatSimulator extends Application {
         final TextField input = new TextField();
         final Button send = btn("Send"), connect = btn("Connect", "sm"), leave = btn("Disconnect", "sm"),
                 crash = btn("Crash", "sm", "danger"), ping = btn("Ping", "sm");
+        final ComboBox<String> to = new ComboBox<>();         // "All", or one client for a private message (DM)
+        Integer lastDm;                                       // my last DM: marked ✕ if the server refuses it
         final Map<Integer, Text> marks = new HashMap<>();     // msgId -> the ⏳ / ✓ / ✓✓ after "my" bubble
         final Map<Integer, int[]> rc = new HashMap<>();       // msgId -> {recipients (-1 = unknown), delivered}
 
@@ -296,9 +302,22 @@ public class ChatSimulator extends Application {
             VBox.setVgrow(scroll, Priority.ALWAYS);
             list.heightProperty().addListener((o, a, v) -> scroll.setVvalue(1.0));
 
-            input.setPromptText("Message as Client " + id);
+            input.setPromptText("Message as " + id);
             input.setTextFormatter(new TextFormatter<String>(c -> c.getControlNewText().length() <= 100 ? c : null));
-            HBox cin = new HBox(8, input, send);
+            List<String> opts = new ArrayList<>(List.of("All"));
+            for (String o : CL) if (!o.equals(id)) opts.add(o);
+            to.getItems().setAll(opts);
+            to.setValue("All");
+            to.getStyleClass().add("to");
+            to.setTooltip(new Tooltip("Send to everyone, or privately to one client (DM)"));
+            send.setMinWidth(Region.USE_PREF_SIZE);       // never squeeze "Send" to "..."; the text box shrinks instead
+            HBox cin = new HBox(8, to, input, send);
+            to.valueProperty().addListener((o, a, v) -> {
+                boolean priv = v != null && !v.equals("All");
+                input.setPromptText(priv ? "Private to " + v : "Message as " + id);
+                if (!priv) cin.getStyleClass().remove("priv");
+                else if (!cin.getStyleClass().contains("priv")) cin.getStyleClass().add("priv");
+            });
             cin.getStyleClass().add("cin");
             cin.setAlignment(Pos.CENTER_LEFT);
             HBox.setHgrow(input, Priority.ALWAYS);
@@ -323,10 +342,13 @@ public class ChatSimulator extends Application {
         void sendText() {
             String t = input.getText().trim();
             if (t.isEmpty()) return;
-            int m = clients.get(id).sendMsg(t);
+            String dest = to.getValue();
+            boolean priv = dest != null && !dest.equals("All");
+            int m = priv ? clients.get(id).sendDm(dest, t) : clients.get(id).sendMsg(t);
             if (m < 0) return;                     // went down in the meantime: keep the text in the box
             input.clear();
-            bubble(true, t, "⏳", null, m);
+            bubble(true, t, "⏳", null, m, priv ? dest : null);
+            if (priv) lastDm = m;
         }
 
         void setState(String s) {
@@ -338,7 +360,7 @@ public class ChatSimulator extends Application {
             boolean up = s.equals("up");
             connect.setDisable(!(s.equals("idle") || s.equals("down")));
             leave.setDisable(!up); crash.setDisable(!up); ping.setDisable(!up);
-            input.setDisable(!up); send.setDisable(!up);
+            input.setDisable(!up); send.setDisable(!up); to.setDisable(!up);
             if (s.equals(prev)) return;
             switch (s) {
                 case "connecting" -> sys("Connecting…");
@@ -350,10 +372,18 @@ public class ChatSimulator extends Application {
 
         void receive(Core.Packet p) {
             switch (p.type()) {
-                case "MSG" -> bubble(false, p.payload().substring(p.payload().indexOf(':') + 1), null, p.sender(), null);
+                case "MSG" -> bubble(false, p.payload().substring(p.payload().indexOf(':') + 1), null, p.sender(), null, null);
+                case "DM" -> bubble(false, p.payload().substring(p.payload().indexOf(':') + 1), null, p.sender(), null, p.sender());
                 case "JOIN" -> sys("Client " + p.payload() + " joined");
                 case "LEAVE" -> sys(p.payload().equals("bye") ? "Client " + p.sender() + " left" : p.payload());
-                case "ERR" -> sys(p.payload());
+                case "ERR" -> {
+                    sys(p.payload());
+                    if (p.payload().contains("private message was not sent") && lastDm != null) {
+                        Text t = marks.get(lastDm);         // the refused DM's bubble
+                        if (t != null) t.setText("  ✕ not sent");
+                        lastDm = null;
+                    }
+                }
                 case "WELCOME" -> {
                     String room = "";
                     for (String kv : p.payload().split(";")) if (kv.startsWith("room=")) room = kv.substring(5);
@@ -376,11 +406,15 @@ public class ChatSimulator extends Application {
             }
         }
 
-        void bubble(boolean me, String text, String st, String sender, Integer m) {
+        /** dmWith: null for a message to everyone, otherwise the other client of a private message. */
+        void bubble(boolean me, String text, String st, String sender, Integer m, String dmWith) {
             VBox b = new VBox(1);
             b.getStyleClass().add("msg");
             if (me) b.getStyleClass().add("me");
-            if (sender != null) b.getChildren().add(label("Client " + sender, "who2"));
+            if (dmWith != null) {
+                b.getStyleClass().add("dm");
+                b.getChildren().add(label(me ? "PRIVATE · to Client " + dmWith : "Client " + sender + " · PRIVATE", "dm-tag"));
+            } else if (sender != null) b.getChildren().add(label("Client " + sender, "who2"));
             Text t = new Text(text);
             t.getStyleClass().add("msg-text");
             Text s = new Text(st == null ? "" : "  " + st);
@@ -639,7 +673,7 @@ public class ChatSimulator extends Application {
         narr.setMinWidth(0);
 
         FlowPane legend = new FlowPane(6, 6);
-        for (String t : List.of("HELLO", "WELCOME", "JOIN", "MSG", "ACK", "PING", "LEAVE"))
+        for (String t : List.of("HELLO", "WELCOME", "JOIN", "MSG", "DM", "ACK", "PING", "LEAVE"))
             legend.getChildren().add(label(t, "chip", "bg-" + tok(t)));
         legend.getChildren().add(label("SYN / ACK · OS-level, illustrative", "chip", "chip-tcp"));
         legend.getStyleClass().add("legend");
@@ -1129,6 +1163,10 @@ public class ChatSimulator extends Application {
                 type("A", "Hi everyone, A here!"); settle();
                 type("C", "Hey A, C here."); settle();
                 type("D", "D here too. Hello all!"); settle();
+                Platform.runLater(() -> say("Private message: A → C only.",
+                        "A picks C in its To menu. The server queues the DM like any message, but the broadcaster gives it only to C."));
+                Core.sleepSim(1200);
+                dm("A", "C", "Psst C, this one is just for you."); settle();
                 Platform.runLater(() -> panes.get("B").ping()); settle();
                 clients.get("B").disconnect(); settle();
                 type("A", "B left, still three of us."); settle();
@@ -1141,6 +1179,17 @@ public class ChatSimulator extends Application {
         }, "demo");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** Sends a private message from one demo client to another, then sets its To menu back to All. */
+    private void dm(String from, String to, String text) {
+        Platform.runLater(() -> {
+            ChatPane p = panes.get(from);
+            p.to.setValue(to);
+            p.input.setText(text);
+            p.sendText();
+            p.to.setValue("All");
+        });
     }
 
     private void type(String id, String text) {
@@ -1162,7 +1211,7 @@ public class ChatSimulator extends Application {
     private static String css(String ui, String mono) {
         StringBuilder b = new StringBuilder();
         b.append(".root{").append(vars(DARK)).append("}\n.root.light{").append(vars(LIGHT)).append("}\n");
-        for (String t : List.of("msg", "join", "hello", "ack", "ping", "leave", "fg3", "err", "ok"))
+        for (String t : List.of("msg", "dm", "join", "hello", "ack", "ping", "leave", "fg3", "err", "ok"))
             b.append(".fill-").append(t).append("{-fx-fill:t-").append(t).append(";}")
              .append(".stroke-").append(t).append("{-fx-stroke:t-").append(t).append(";}")
              .append(".chip.bg-").append(t).append(",.part.bg-").append(t).append("{-fx-background-color:t-").append(t).append(";}\n");
@@ -1254,6 +1303,19 @@ public class ChatSimulator extends Application {
         .msg-text { -fx-fill: t-fg; -fx-font-size: 14px; }
         .msg-st { -fx-fill: t-fg3; -fx-font-family: "$MONO"; -fx-font-size: 11px; }
         .sys { -fx-font-family: "$MONO"; -fx-font-size: 11px; -fx-text-fill: t-fg3; -fx-text-alignment: center; -fx-alignment: center; -fx-padding: 2 0 2 0; }
+        .msg.dm { -fx-background-color: t-dmbg; -fx-border-color: t-dm; -fx-border-style: segments(5, 3); }
+        .dm-tag { -fx-font-family: "$MONO"; -fx-font-size: 10.5px; -fx-font-weight: bold; -fx-text-fill: t-dm; }
+        .cin.priv { -fx-background-color: t-dmbg; }
+        .cin.priv .text-field, .cin.priv .to { -fx-border-color: t-dm; }
+        .to { -fx-background-color: t-field; -fx-background-radius: 8; -fx-background-insets: 0; -fx-border-color: t-line; -fx-border-radius: 8;
+              -fx-pref-height: 34; -fx-min-height: 34; -fx-pref-width: 64; -fx-min-width: 64; }
+        .to .list-cell { -fx-text-fill: t-fg; -fx-background-color: transparent; -fx-padding: 0 4 0 8; -fx-font-size: 13px; }
+        .to .arrow { -fx-background-color: t-fg3; }
+        .to .arrow-button { -fx-background-color: transparent; -fx-padding: 0 8 0 2; }
+        .to:disabled { -fx-opacity: 0.45; }
+        .combo-box-popup .list-view { -fx-background-color: t-raised; -fx-border-color: t-line; -fx-background-radius: 8; -fx-border-radius: 8; }
+        .combo-box-popup .list-cell { -fx-background-color: t-raised; -fx-text-fill: t-fg; -fx-padding: 6 10 6 10; }
+        .combo-box-popup .list-cell:hover, .combo-box-popup .list-cell:selected { -fx-background-color: t-field; }
         .cin { -fx-padding: 8 14 8 14; -fx-border-color: t-lsoft transparent transparent transparent; }
         .cin .text-field { -fx-background-color: t-field; -fx-background-radius: 8; -fx-background-insets: 0; -fx-border-color: t-line; -fx-border-radius: 8;
                            -fx-pref-height: 34; -fx-min-height: 34; -fx-text-fill: t-fg; -fx-prompt-text-fill: t-fg3; -fx-padding: 0 12 0 12;

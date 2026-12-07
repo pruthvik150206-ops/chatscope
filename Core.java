@@ -3,7 +3,7 @@
 // Protocol (one line per packet):   TYPE|SENDER|LENGTH|PAYLOAD
 //   HELLO / WELCOME  app-level handshake      JOIN / LEAVE  room presence
 //   MSG              chat message             ACK           server receipt / pong
-//   PING             heartbeat
+//   PING             heartbeat                DM            private message to one person
 //
 // Contents: the Packet record and wire format, the event bus the UI listens to, the simulated
 // link (latency, loss, retransmission), the server (ServerSocket, one thread per client, shared
@@ -243,6 +243,17 @@ final class Core {
                             "One consumer thread drains the queue, so every client sees messages in the same order.");
                     synchronized (qLock) { taking = null; emitQueue(); }
                     emit("BROADCAST", "S", null, p, "busy:broadcast " + p.type() + " from " + p.sender());
+                    if (p.type().equals("DM")) {          // private: "<to>:<msgId>:<text>" -> only to <to>
+                        String[] f = p.payload().split(":", 2);
+                        Handler h = f.length == 2 ? handlers.get(f[0]) : null;
+                        if (h != null) {
+                            internalStep("bc", "thread:" + h.id, p, "Private → Thread-" + h.id + ".write(DM)",
+                                    "A private message goes only to Client " + h.id + ".");
+                            h.write(new Packet("DM", p.sender(), f[1]));   // the receiver gets "<msgId>:<text>"
+                        } else emit("SAY", null, null, p, "The receiver left before the private message could be delivered.");
+                        emit("BROADCAST", "S", null, p, "idle:idle");
+                        continue;
+                    }
                     boolean any = false;
                     for (Handler h : handlers.values()) {
                         if (h.id.equals(p.sender())) continue;
@@ -325,6 +336,20 @@ final class Core {
                                 if (p.type().equals("MSG")) write(new Packet("ACK", "S", "ok:" + msgId(p) + ":" + others));   // others = how many should receive it
                                 if (p.type().equals("LEAVE")) { clean = true; handlers.remove(id, this); }
                                 else emit("THREAD", null, id, p, "idle:blocked in read()");
+                            }
+                            case "DM" -> {    // "<to>:<msgId>:<text>": a private message for one person
+                                parse(p);
+                                String[] f = p.payload().split(":", 3);
+                                String to = f.length == 3 ? f[0] : "?";
+                                if (f.length < 3 || to.equals(id) || !handlers.containsKey(to)) {
+                                    write(new Packet("ERR", "S", to + " is not in the room, so the private message was not sent."));
+                                } else {
+                                    internalStep("thread:" + id, "slot", p, "Thread-" + id + " → queue.put(DM)",
+                                            "Private messages also go through the queue, so they keep their order with other messages.");
+                                    put(p);
+                                    write(new Packet("ACK", "S", "ok:" + f[1] + ":1"));    // one person should receive it
+                                }
+                                emit("THREAD", null, id, p, "idle:blocked in read()");
                             }
                             case "ACK" -> {   // "dlv:<msgId>:<origSender>" -> forward a delivery receipt
                                 String[] f = p.payload().split(":", 3);
@@ -416,7 +441,7 @@ final class Core {
                         emit("STATE", id, null, null, "up");
                         send(new Packet("JOIN", id, id));
                     }
-                    if (p.type().equals("MSG") && up) {    // delivery receipt, relayed to the sender by the server
+                    if ((p.type().equals("MSG") || p.type().equals("DM")) && up) {   // delivery receipt, relayed by the server
                         int i = p.payload().indexOf(':');
                         if (i > 0) send(new Packet("ACK", id, "dlv:" + p.payload().substring(0, i) + ":" + p.sender()));
                     }
@@ -456,6 +481,14 @@ final class Core {
             send(new Packet("MSG", id, m + ":" + text.replace('\n', ' ')));
             return m;
         }
+        /** Private message: payload is "<to>:<msgId>:<text>"; returns the id, or -1 if not connected. */
+        int sendDm(String to, String text) {
+            if (!up) return -1;
+            int m = seq.incrementAndGet();
+            send(new Packet("DM", id, to + ":" + m + ":" + text.replace('\n', ' ')));
+            return m;
+        }
+
         void ping() { if (up) send(new Packet("PING", id, "seq")); }
 
         void disconnect() {
