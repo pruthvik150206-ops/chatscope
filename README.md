@@ -19,39 +19,34 @@ A real server (`ServerSocket`, one thread per client, a shared queue and a singl
 
 ## Requirements
 
-- Java 17 or later (Java 22 or later to run without compiling first)
+- Java 17 or later
 - JavaFX SDK 17 or later (tested with OpenJDK 25 and JavaFX SDK 25.0.1)
 
 ## Run
 
-Download the JavaFX SDK for your platform from [openjfx.io](https://openjfx.io) and unpack it, then from this folder (Java 22 or later finds `Core.java` by itself):
+Download the JavaFX SDK for your platform from [openjfx.io](https://openjfx.io) and unpack it, then from this folder:
 
 ```sh
-java --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatSimulator.java
-```
-
-Or compile first, which also works on Java 17 to 21:
-
-```sh
-javac --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls Core.java ChatSimulator.java
-java  --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatSimulator
+javac -d build --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls Core.java ui/ChatSimulator.java
+java  -cp build --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatSimulator
 ```
 
 The window starts the server on a free port and shows it in the title bar. Press **Connect** in any chat window, or **Run demo** to watch all four clients connect and chat.
 
-On macOS you can also double-click `run.command` in Finder. It finds the JavaFX SDK in `~/javafx`, or in `$JAVAFX_HOME` if that is set.
+On macOS you can also double-click `run.command` in Finder. It finds the JavaFX SDK in `~/javafx`, or in `$JAVAFX_HOME` if that is set, compiles the two files and starts the program.
 
 ## Two-page version
 
-`ChatScopeTwoPage.java` is the same program split into two pages, with tabs at the top:
+`ui/ChatScopeTwoPage.java` is the same program split into two pages, with tabs at the top:
 
 - **Chat room**: only the four chat windows.
 - **Network**: the server diagram, the controls, the packet log and sequence diagram, and the packet inspector.
 
-The simulation keeps running when you switch pages. Run it the same way, replacing the file name, or double-click `run-two-page.command`.
+The simulation keeps running when you switch pages. Double-click `run-two-page.command`, or:
 
 ```sh
-java --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatScopeTwoPage.java
+javac -d build --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls Core.java ui/ChatScopeTwoPage.java
+java  -cp build --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatScopeTwoPage
 ```
 
 | Chat room | Network |
@@ -69,13 +64,13 @@ java  --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls CoreTe
 
 ## How it is built
 
-The code is split into the networking part and the interface:
+The networking code is in the main folder, and the interface is in the `ui` folder:
 
 | File | What it contains |
 |---|---|
 | `Core.java` | The networking: the protocol and wire format, the event bus, the simulated link (latency, loss, retransmission), the server and the client. No JavaFX code. |
-| `ChatSimulator.java` | The single-page interface. |
-| `ChatScopeTwoPage.java` | The two-page interface. |
+| `ui/ChatSimulator.java` | The single-page interface. |
+| `ui/ChatScopeTwoPage.java` | The two-page interface. |
 | `CoreTests.java` | Headless tests of `Core`. |
 
 The interface files only subscribe to the events that `Core` publishes and draw them, so both use the same `Core.java`.

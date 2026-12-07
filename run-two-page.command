@@ -1,5 +1,6 @@
 #!/bin/zsh
 # Starts ChatScope, two-page version (Chat room + Network tabs). Double-click this file in Finder, or run ./run-two-page.command in Terminal.
+# Compiles Core.java (the networking) with ui/ChatScopeTwoPage.java (the interface), then starts it.
 cd "$(dirname "$0")"
 
 # The JavaFX SDK: $JAVAFX_HOME if set, otherwise the newest one in ~/javafx
@@ -11,4 +12,9 @@ if [ ! -d "$FX/lib" ]; then
   exit 1
 fi
 
-exec java --module-path "$FX/lib" --add-modules javafx.controls --enable-native-access=javafx.graphics ChatScopeTwoPage.java
+OUT="${TMPDIR:-/tmp}/chatscope-ChatScopeTwoPage"
+if ! javac -d "$OUT" --module-path "$FX/lib" --add-modules javafx.controls Core.java ui/ChatScopeTwoPage.java; then
+  read -r "?Compiling failed. Press Enter to close."
+  exit 1
+fi
+exec java -cp "$OUT" --module-path "$FX/lib" --add-modules javafx.controls --enable-native-access=javafx.graphics ChatScopeTwoPage
