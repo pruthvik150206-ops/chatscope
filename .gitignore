@@ -1,0 +1,8 @@
+# Not part of the ChatScope repository
+lab5_socket/
+*.orig
+*.before-redesign
+
+# Build output and OS files
+*.class
+.DS_Store
