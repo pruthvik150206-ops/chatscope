@@ -6,3 +6,4 @@ lab5_socket/
 # Build output and OS files
 *.class
 .DS_Store
+trace.txt

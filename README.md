@@ -39,6 +39,25 @@ java  --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatSi
 
 The window starts the server on a free port and shows it in the title bar. Press **Connect** in any chat window, or **Run demo** to watch all four clients connect and chat.
 
+On macOS you can also double-click `run.command` in Finder. It finds the JavaFX SDK in `~/javafx`, or in `$JAVAFX_HOME` if that is set.
+
+## Two-page version
+
+`ChatScopeTwoPage.java` is the same program split into two pages, with tabs at the top:
+
+- **Chat room**: only the four chat windows.
+- **Network**: the server diagram, the controls, the packet log and sequence diagram, and the packet inspector.
+
+The simulation keeps running when you switch pages. Run it the same way, replacing the file name, or double-click `run-two-page.command`.
+
+```sh
+java --module-path /path/to/javafx-sdk/lib --add-modules javafx.controls ChatScopeTwoPage.java
+```
+
+| Chat room | Network |
+|---|---|
+| ![Chat room page](docs/page_chat.png) | ![Network page](docs/page_network.png) |
+
 ## Tests
 
 `CoreTests.java` runs the server and up to four clients headless, with no window, and checks what each client receives: the handshake and room list, receipts, ordering, ping, broadcast to three receivers, 20 % packet loss, clean disconnect, crash detection, a malformed line, and connecting with no server running.
