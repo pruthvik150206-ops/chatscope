@@ -60,6 +60,8 @@ java  -cp build --module-path /path/to/javafx-sdk/lib --add-modules javafx.contr
 1. On one computer, double-click `chat.command`, type your name and press **Start hosting**. The window shows the address others need, for example `192.168.1.5 : 5000`.
 2. On the other computers, run `chat.command`, type a name and the host's address, and press **Join**.
 
+To see the real packets on the host, double-click `tcpdump.command` (macOS, asks for your password). It shows every TCP packet on port 5000: the SYN / SYN-ACK / ACK handshake when someone joins, each protocol line such as `MSG|Ravi|20|1:Hi from Ravi`, and the FIN when someone leaves. Lines marked `[wifi]` come from other computers, and `[this mac]` from the host's own window.
+
 Everyone in the room sees every message, who joins and who leaves, and ✓ / ✓✓ receipts. Names must be unique in a room. **Close room** on the host ends the room for everyone.
 
 The computers must be able to reach each other:
